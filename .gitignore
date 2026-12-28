@@ -1,0 +1,13 @@
+# Build artifacts
+build/
+compile_commands.json
+
+# External prebuilt toolchain
+tools/circt/
+*.tar.gz
+
+# Editor / OS
+.vscode/
+.cache/
+*.swp
+*~
