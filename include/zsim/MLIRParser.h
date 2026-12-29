@@ -7,7 +7,7 @@
 #ifndef ZSIM_MLIRPARSER_H
 #define ZSIM_MLIRPARSER_H
 
-#include "CircuitGraph.h"
+#include "zsim/CircuitGraph.h"
 
 #include "circt/Dialect/Comb/CombDialect.h"
 #include "circt/Dialect/Comb/CombOps.h"

@@ -15,4 +15,4 @@ jobs:
       - name: Install clang-format
         run: sudo apt-get update && sudo apt-get install -y clang-format
       - name: Check formatting
-        run: clang-format --dry-run --Werror src/*.h src/*.cpp
+        run: clang-format --dry-run --Werror include/zsim/*.h src/*.cpp

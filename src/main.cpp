@@ -1,5 +1,5 @@
-#include "Interpreter.h"
-#include "MLIRParser.h"
+#include "zsim/Interpreter.h"
+#include "zsim/MLIRParser.h"
 
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"

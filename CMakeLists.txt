@@ -18,7 +18,7 @@ add_executable(zsim
 )
 
 target_include_directories(zsim PRIVATE
-  "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_include_directories(zsim SYSTEM PRIVATE
   ${CIRCT_INCLUDE_DIRS}
@@ -47,7 +47,7 @@ enable_testing()
 add_test(NAME smoke_top COMMAND zsim "${CMAKE_CURRENT_SOURCE_DIR}/test/top.mlir")
 
 file(GLOB ZSIM_CPP_FILES
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/zsim/*.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
 )
 

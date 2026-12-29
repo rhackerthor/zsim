@@ -20,13 +20,15 @@ This repository aligns with `llvm/circt` tooling conventions:
   right-aligned `*`/`&`, LF endings). Run `cmake --build build --target format`
   or `format-check` (enforced by `.github/workflows/ci.yml`).
 - `.editorconfig`: UTF-8, LF, 2 spaces, trailing newline.
-- `.clang-tidy`: adapted from `llvm/circt/.clang-tidy` (scoped to `src/`). Run
-  `cmake --build build --target tidy` when `clang-tidy` is available.
+- `.clang-tidy`: adapted from `llvm/circt/.clang-tidy` (scoped to `include/`
+  and `src/`). Run `cmake --build build --target tidy` when `clang-tidy` is
+  available.
 
 ## Coding & Documentation Conventions (LLVM / CIRCT)
 
-- Header files use `UpperCamelCase.h` with 80-column LLVM banners, `-*- C++ -*-`
-  mode lines, and `#ifndef ZSIM_<NAME>_H` include guards.
+- Public headers live under `include/zsim/` as `UpperCamelCase.h` with
+  80-column LLVM banners, `-*- C++ -*-` mode lines, and `#ifndef ZSIM_<NAME>_H`
+  include guards (enforced by `llvm-header-guard`).
 - Follow MLIR/CIRCT naming (`CamelCase` types/enums, `camelBack` functions,
   members, parameters, and local variables).
 - Write all comments in concise, technical English using Doxygen `///` above

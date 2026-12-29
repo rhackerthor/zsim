@@ -7,7 +7,7 @@
 #ifndef ZSIM_INTERPRETER_H
 #define ZSIM_INTERPRETER_H
 
-#include "CircuitGraph.h"
+#include "zsim/CircuitGraph.h"
 
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"

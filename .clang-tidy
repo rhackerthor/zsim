@@ -1,12 +1,9 @@
 # Adapted from llvm/circt (.clang-tidy), which tracks llvm-project/mlir/.clang-tidy.
-# llvm-header-guard is disabled because zsim keeps headers under src/ rather
-# than include/, which causes it to require machine-specific absolute paths.
-HeaderFilterRegex: '^.*/src/.*'
+HeaderFilterRegex: '^.*/(include|src)/.*'
 Checks: >
   -*,
   clang-diagnostic-*,
   llvm-*,
-  -llvm-header-guard,
   misc-*,
   -misc-const-correctness,
   -misc-include-cleaner,
