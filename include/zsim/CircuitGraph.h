@@ -1,6 +1,7 @@
 //===- CircuitGraph.h - Flattened circuit graph IR --------------*- C++ -*-===//
 //
-// Flattened circuit graph representation and topological sort.
+/// \file
+/// Flattened circuit graph representation and topological sort.
 //
 //===----------------------------------------------------------------------===//
 
@@ -11,7 +12,6 @@
 
 #include <cstdint>
 #include <limits>
-#include <queue>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,7 +19,11 @@
 namespace zsim {
 
 using NodeId = uint32_t;
+using PortId = uint32_t;
 constexpr NodeId kInvalidNode = std::numeric_limits<NodeId>::max();
+
+/// Clock edge sensitivity for sequential registers.
+enum class ClockEdge : uint8_t { Posedge, Negedge };
 
 /// Node operation kinds grouped by hw, seq, and comb dialects.
 enum class OpKind : uint8_t {
@@ -30,6 +34,7 @@ enum class OpKind : uint8_t {
   // seq
   Reg,
   ToClock,
+  FromClock,
 
   // comb
   Add,
@@ -78,9 +83,9 @@ struct Node {
   std::vector<NodeId> inputs;
   std::vector<NodeId> users;
 
-  uint64_t constVal = 0;
-  uint32_t extractLo = 0;
-  IcmpPred icmpPred = IcmpPred::None;
+  uint64_t constVal = 0;  ///< Constant payload for OpKind::Constant.
+  uint32_t extractLo = 0; ///< Bit offset for OpKind::Extract.
+  IcmpPred icmpPred = IcmpPred::None; ///< Predicate for OpKind::ICmp.
 };
 
 /// Top-level module port descriptor.
@@ -98,8 +103,9 @@ struct RegDesc {
   NodeId ceNode = kInvalidNode;
   NodeId rstNode = kInvalidNode;
   NodeId rstValNode = kInvalidNode;
-  bool rstAsync = false;
-  uint64_t initVal = 0;
+  ClockEdge clkEdge = ClockEdge::Posedge;
+  bool rstAsync = false; ///< False for sync reset, true for async reset.
+  uint64_t initVal = 0;  ///< Initial value from preset/seq.initial (default 0).
 };
 
 /// Flattened circuit graph with topological evaluation order.
@@ -112,84 +118,45 @@ struct CircuitGraph {
   std::vector<RegDesc> regs;
 
   std::unordered_map<std::string, NodeId> nameToId;
+  /// Topological evaluation order produced by finalizeAndTopoSort().
   std::vector<NodeId> evalOrder;
 
-  /// Append a node to the arena and return its NodeId.
-  NodeId addNode(OpKind kind, uint32_t width, std::string name = "") {
-    NodeId id = static_cast<NodeId>(nodes.size());
-    Node n;
-    n.id = id;
-    n.kind = kind;
-    n.width = width;
-    n.name = std::move(name);
-    if (!n.name.empty())
-      nameToId[n.name] = id;
-    nodes.push_back(std::move(n));
-    return id;
-  }
+  /// Append a node to the arena.
+  ///
+  /// \returns The assigned NodeId.
+  NodeId addNode(OpKind kind, uint32_t width, std::string name = "");
 
   /// Build fanout lists, compute Kahn topological order, and detect comb loops.
-  llvm::Error finalizeAndTopoSort() {
-    const size_t n = nodes.size();
-    std::vector<uint32_t> inDegree(n, 0);
-
-    for (auto &node : nodes)
-      node.users.clear();
-
-    for (const auto &node : nodes) {
-      if (node.kind == OpKind::Reg && !node.inputs.empty())
-        return llvm::createStringError(
-            llvm::inconvertibleErrorCode(),
-            "Invariant violated: Reg node must not have comb inputs");
-      for (NodeId src : node.inputs) {
-        if (src >= n)
-          return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                         "Invalid input NodeId on node %s",
-                                         node.name.c_str());
-        nodes[src].users.push_back(node.id);
-        ++inDegree[node.id];
-      }
-    }
-
-    std::queue<NodeId> q;
-    for (NodeId i = 0; i < n; ++i) {
-      if (inDegree[i] == 0)
-        q.push(i);
-    }
-
-    evalOrder.clear();
-    evalOrder.reserve(n);
-    while (!q.empty()) {
-      NodeId u = q.front();
-      q.pop();
-      evalOrder.push_back(u);
-      for (NodeId v : nodes[u].users) {
-        if (--inDegree[v] == 0)
-          q.push(v);
-      }
-    }
-
-    if (evalOrder.size() != n) {
-      std::string cycleNodes;
-      for (NodeId i = 0; i < n; ++i) {
-        if (inDegree[i] > 0)
-          cycleNodes += " " + nodes[i].name;
-      }
-      return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     "Combinational loop detected involving:%s",
-                                     cycleNodes.c_str());
-    }
-    return llvm::Error::success();
-  }
+  ///
+  /// \returns An error if an invariant is violated or a combinational loop
+  /// exists.
+  llvm::Error finalizeAndTopoSort();
 };
 
-/// Return a bitmask for \p width bits, avoiding shift UB for 0 or >= 64.
+/// Build a bitmask for \p width bits, avoiding shift UB for 0 or >= 64.
+///
+/// \returns A bitmask with the lowest \p width bits set.
 inline uint64_t widthMask(uint32_t width) {
   if (width == 0)
     return 0ULL;
   if (width >= 64)
     return ~0ULL;
   return (1ULL << width) - 1ULL;
+}
+
+/// Sign-extend the lowest \p width bits of \p val to 64 bits.
+///
+/// \returns The sign-extended 64-bit signed integer.
+inline int64_t signExtend(uint64_t val, uint32_t width) {
+  if (width == 0)
+    return 0;
+  if (width >= 64)
+    return static_cast<int64_t>(val);
+  uint64_t masked = val & widthMask(width);
+  uint64_t signBit = 1ULL << (width - 1);
+  if ((masked & signBit) != 0)
+    masked |= ~widthMask(width);
+  return static_cast<int64_t>(masked);
 }
 
 } // namespace zsim

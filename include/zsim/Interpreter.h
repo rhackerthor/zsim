@@ -1,6 +1,7 @@
 //===- Interpreter.h - Levelized circuit graph interpreter ------*- C++ -*-===//
 //
-// Evaluates a flattened CircuitGraph in topological order.
+/// \file
+/// Evaluates a flattened CircuitGraph in topological order.
 //
 //===----------------------------------------------------------------------===//
 
@@ -9,10 +10,10 @@
 
 #include "zsim/CircuitGraph.h"
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/Error.h"
 #include "llvm/Support/raw_ostream.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -24,106 +25,89 @@ namespace zsim {
 class Interpreter {
 public:
   /// Construct and validate an Interpreter for \p g.
-  static llvm::Expected<Interpreter> create(CircuitGraph g) {
-    Interpreter sim(std::move(g));
-    for (const auto &p : sim.graph.inputs) {
-      if (p.node >= sim.graph.nodes.size())
-        return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                       "Unbound input port: %s",
-                                       p.name.c_str());
-      sim.inputMap[p.name] = p.node;
-    }
-    for (const auto &p : sim.graph.outputs) {
-      if (p.node >= sim.graph.nodes.size())
-        return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                       "Unbound output port: %s",
-                                       p.name.c_str());
-      sim.outputMap[p.name] = p.node;
-    }
-    sim.resetState();
-    return sim;
+  ///
+  /// \returns The initialized Interpreter, or an error if any port or register
+  /// binding is invalid.
+  static llvm::Expected<Interpreter> create(CircuitGraph g);
+
+  /// Clear all node values, load constant/register initial values, and sample
+  /// initial clock levels to avoid spurious power-on edges.
+  ///
+  /// \returns An error if initial combinational evaluation fails.
+  llvm::Error resetState();
+
+  /// Look up the PortId for top-level input \p name.
+  ///
+  /// \returns The PortId, or an error if \p name does not exist.
+  llvm::Expected<PortId> findInput(llvm::StringRef name) const;
+
+  /// Look up the PortId for top-level output \p name.
+  ///
+  /// \returns The PortId, or an error if \p name does not exist.
+  llvm::Expected<PortId> findOutput(llvm::StringRef name) const;
+
+  /// Drive top-level input \p id in O(1), masked to its bit width.
+  void setInput(PortId id, uint64_t val) {
+    NodeId node = graph.inputs[id].node;
+    values[node] = val & widthMask(graph.nodes[node].width);
   }
 
-  /// Clear all node values and load constant and register initial values.
-  void resetState() {
-    std::fill(values.begin(), values.end(), 0ULL);
-    for (const auto &n : graph.nodes) {
-      if (n.kind == OpKind::Constant)
-        values[n.id] = n.constVal & widthMask(n.width);
-    }
-    for (const auto &r : graph.regs) {
-      values[r.qNode] = r.initVal & widthMask(graph.nodes[r.qNode].width);
-    }
-  }
+  /// Drive a top-level input port by name, masked to its bit width.
+  ///
+  /// \returns An error if \p port does not exist.
+  llvm::Error setInput(llvm::StringRef port, uint64_t val);
 
-  /// Drive a top-level input port, masked to its bit width.
-  llvm::Error setInput(const std::string &port, uint64_t val) {
-    auto it = inputMap.find(port);
-    if (it == inputMap.end())
-      return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     "Unknown input port: %s", port.c_str());
-    NodeId id = it->second;
-    values[id] = val & widthMask(graph.nodes[id].width);
-    return llvm::Error::success();
-  }
+  /// Read top-level output \p id in O(1).
+  ///
+  /// \returns The current masked output value.
+  uint64_t getOutput(PortId id) const { return values[graph.outputs[id].node]; }
 
-  /// Read the current value of a top-level output port.
-  llvm::Expected<uint64_t> getOutput(const std::string &port) const {
-    auto it = outputMap.find(port);
-    if (it == outputMap.end())
-      return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                     "Unknown output port: %s", port.c_str());
-    return values[it->second];
-  }
+  /// Read the current value of a top-level output port by name.
+  ///
+  /// \returns The port value, or an error if \p port does not exist.
+  llvm::Expected<uint64_t> getOutput(llvm::StringRef port) const;
+
+  /// Access the underlying flattened CircuitGraph.
+  ///
+  /// \returns A const reference to the CircuitGraph.
+  const CircuitGraph &getGraph() const { return graph; }
+
+  /// Read the current value of an internal node by NodeId.
+  ///
+  /// \returns The node value.
+  uint64_t getNodeValue(NodeId id) const { return values[id]; }
 
   /// Evaluate combinational nodes once in topological order.
-  llvm::Error evalComb() {
-    for (NodeId id : graph.evalOrder) {
-      const Node &n = graph.nodes[id];
-      uint64_t mask = widthMask(n.width);
+  ///
+  /// \returns An error if an unimplemented OpKind is encountered.
+  llvm::Error evalComb();
 
-      switch (n.kind) {
-      case OpKind::Input:
-      case OpKind::Constant:
-      case OpKind::Reg:
-        break;
-      case OpKind::Xor: {
-        uint64_t acc = 0;
-        for (NodeId src : n.inputs)
-          acc ^= values[src];
-        values[id] = acc & mask;
-        break;
-      }
-      default:
-        return llvm::createStringError(llvm::inconvertibleErrorCode(),
-                                       "OpKind not implemented yet on node: %s",
-                                       n.name.c_str());
-      }
-    }
-    return llvm::Error::success();
-  }
+  /// Evaluate combinational logic and sequential state to convergence.
+  ///
+  /// Uses two-phase register sampling/commit and iterates to settle derived
+  /// clocks and asynchronous resets.
+  ///
+  /// \returns An error if combinational evaluation fails or fails to converge.
+  llvm::Error eval();
+
+  /// Advance a single-clock circuit by one cycle (clk 0 -> eval -> clk 1 ->
+  /// eval).
+  ///
+  /// \returns An error if \p clkPort does not exist or evaluation fails.
+  llvm::Error stepCycle(llvm::StringRef clkPort);
 
   /// Print graph summary and topological evaluation order.
-  void dumpGraph(llvm::raw_ostream &os) const {
-    os << "=== CircuitGraph @" << graph.topName
-       << " (nodes=" << graph.nodes.size() << ", regs=" << graph.regs.size()
-       << ") ===\n";
-    os << "Topo order:";
-    for (NodeId id : graph.evalOrder) {
-      os << " [" << id << ":" << graph.nodes[id].name << ":i"
-         << graph.nodes[id].width << "]";
-    }
-    os << "\n";
-  }
+  void dumpGraph(llvm::raw_ostream &os) const;
 
 private:
-  explicit Interpreter(CircuitGraph g)
-      : graph(std::move(g)), values(graph.nodes.size(), 0ULL) {}
+  explicit Interpreter(CircuitGraph g);
 
   CircuitGraph graph;
   std::vector<uint64_t> values;
-  std::unordered_map<std::string, NodeId> inputMap;
-  std::unordered_map<std::string, NodeId> outputMap;
+  std::vector<uint8_t> prevClks;
+  std::vector<uint64_t> nextRegValues;
+  std::unordered_map<std::string, PortId> inputNameToPort;
+  std::unordered_map<std::string, PortId> outputNameToPort;
 };
 
 } // namespace zsim

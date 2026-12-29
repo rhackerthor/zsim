@@ -4,7 +4,9 @@
 
 - Configure: `cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`
 - Build: `cmake --build build`
-- Test: `ctest --test-dir build --output-on-failure`
+- Test (GoogleTest unit tests + Verilator difftest when available):
+  `ctest --test-dir build --output-on-failure`
+- Docs (optional, requires Doxygen): `cmake --build build --target docs`
 - Override CIRCT path if needed: `-DCIRCT_ROOT=/path/to/circt`
 
 `tools/circt/` contains the local prebuilt CIRCT/MLIR/LLVM toolchain and is
@@ -20,9 +22,20 @@ This repository aligns with `llvm/circt` tooling conventions:
   right-aligned `*`/`&`, LF endings). Run `cmake --build build --target format`
   or `format-check` (enforced by `.github/workflows/ci.yml`).
 - `.editorconfig`: UTF-8, LF, 2 spaces, trailing newline.
-- `.clang-tidy`: adapted from `llvm/circt/.clang-tidy` (scoped to `include/`
-  and `src/`). Run `cmake --build build --target tidy` when `clang-tidy` is
-  available.
+- `.clang-tidy`: adapted from `llvm/circt/.clang-tidy` (scoped to `include/`,
+  `lib/`, and `src/`). Run `cmake --build build --target tidy` when
+  `clang-tidy` is available.
+
+## Directory Layout (LLVM / CIRCT)
+
+- `include/zsim/`: public headers (types, declarations, tiny inline helpers).
+- `lib/`: core library implementation (`zsim_core` static library).
+- `src/`: CLI driver entry (`main.cpp`).
+- `unittests/`: GoogleTest C++ unit tests.
+- `test/`: hand-written MLIR regression fixtures grouped by dialect (`Comb/`,
+  `Seq/`).
+- `integration_test/`: RTL `.v` sources (`rtl/`) and Verilator lock-step
+  difftests (`difftest/`); lowered `.mlir` files are generated under `build/`.
 
 ## Coding & Documentation Conventions (LLVM / CIRCT)
 
@@ -32,7 +45,8 @@ This repository aligns with `llvm/circt` tooling conventions:
 - Follow MLIR/CIRCT naming (`CamelCase` types/enums, `camelBack` functions,
   members, parameters, and local variables).
 - Write all comments in concise, technical English using Doxygen `///` above
-  public types and non-trivial functions/methods. Avoid redundant comments.
+  public types and non-trivial functions/methods, `/// \file` in header
+  banners, and `\returns` on non-void public APIs. Avoid redundant comments.
 - Avoid `<iostream>` (use `llvm::raw_ostream`), compile with
   `-fno-rtti -fno-exceptions` and zero `-Wall -Wextra` warnings, and report
   errors via `llvm::Error` / `llvm::Expected`.

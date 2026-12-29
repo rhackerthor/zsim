@@ -1,5 +1,5 @@
 # Adapted from llvm/circt (.clang-tidy), which tracks llvm-project/mlir/.clang-tidy.
-HeaderFilterRegex: '^.*/(include|src)/.*'
+HeaderFilterRegex: '.*/zsim/(include|lib|src|unittests|integration_test)/.*'
 Checks: >
   -*,
   clang-diagnostic-*,
