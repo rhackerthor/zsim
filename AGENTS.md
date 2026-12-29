@@ -1,0 +1,41 @@
+# zsim Engineering & Agent Guide
+
+## Build & Test (CMake + Ninja)
+
+- Configure: `cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`
+- Build: `cmake --build build`
+- Test: `ctest --test-dir build --output-on-failure`
+- Override CIRCT path if needed: `-DCIRCT_ROOT=/path/to/circt`
+
+`tools/circt/` contains the local prebuilt CIRCT/MLIR/LLVM toolchain and is
+gitignored. `CMAKE_EXPORT_COMPILE_COMMANDS` is enabled by default, producing
+`build/compile_commands.json` for `clangd` and `clang-tidy`. Always run the
+build and `ctest` after C++ changes.
+
+## Formatting & Static Analysis
+
+This repository aligns with `llvm/circt` tooling conventions:
+
+- `.clang-format`: `BasedOnStyle: LLVM` (2-space indent, 80-column limit,
+  right-aligned `*`/`&`, LF endings). Run `cmake --build build --target format`
+  or `format-check` (enforced by `.github/workflows/ci.yml`).
+- `.editorconfig`: UTF-8, LF, 2 spaces, trailing newline.
+- `.clang-tidy`: adapted from `llvm/circt/.clang-tidy` (scoped to `src/`). Run
+  `cmake --build build --target tidy` when `clang-tidy` is available.
+
+## Coding & Documentation Conventions (LLVM / CIRCT)
+
+- Header files use `UpperCamelCase.h` with 80-column LLVM banners, `-*- C++ -*-`
+  mode lines, and `#ifndef ZSIM_<NAME>_H` include guards.
+- Follow MLIR/CIRCT naming (`CamelCase` types/enums, `camelBack` functions,
+  members, parameters, and local variables).
+- Write all comments in concise, technical English using Doxygen `///` above
+  public types and non-trivial functions/methods. Avoid redundant comments.
+- Avoid `<iostream>` (use `llvm::raw_ostream`), compile with
+  `-fno-rtti -fno-exceptions` and zero `-Wall -Wextra` warnings, and report
+  errors via `llvm::Error` / `llvm::Expected`.
+
+## Branch & Commit Conventions
+
+- `main`: default branch synced with `origin/main`.
+- Keep commits small, focused, and verified before pushing.

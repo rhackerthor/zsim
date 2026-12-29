@@ -1,35 +1,51 @@
-#include "interpreter.hpp"
-#include "mlir_parser.hpp"
+#include "Interpreter.h"
+#include "MLIRParser.h"
+
+#include "llvm/Support/Error.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <cassert>
-#include <iostream>
 
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::cerr << "Usage: " << argv[0] << " <top.mlir>\n";
-        return 1;
+static int failFast(llvm::Error err) {
+  llvm::errs() << "[FAIL-FAST] " << llvm::toString(std::move(err)) << "\n";
+  return 1;
+}
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    llvm::errs() << "Usage: " << argv[0] << " <top.mlir>\n";
+    return 1;
+  }
+
+  auto graphOrErr = zsim::parseHwMlir(argv[1]);
+  if (!graphOrErr)
+    return failFast(graphOrErr.takeError());
+
+  auto simOrErr = zsim::Interpreter::create(std::move(*graphOrErr));
+  if (!simOrErr)
+    return failFast(simOrErr.takeError());
+
+  zsim::Interpreter &sim = *simOrErr;
+  sim.dumpGraph(llvm::outs());
+
+  llvm::outs() << "\nTruth table:\n";
+  for (uint64_t a = 0; a <= 1; ++a) {
+    for (uint64_t b = 0; b <= 1; ++b) {
+      if (llvm::Error err = sim.setInput("a", a))
+        return failFast(std::move(err));
+      if (llvm::Error err = sim.setInput("b", b))
+        return failFast(std::move(err));
+      if (llvm::Error err = sim.evalComb())
+        return failFast(std::move(err));
+
+      auto fOrErr = sim.getOutput("f");
+      if (!fOrErr)
+        return failFast(fOrErr.takeError());
+
+      llvm::outs() << "  a=" << a << ", b=" << b << " => f=" << *fOrErr << "\n";
+      assert(*fOrErr == (a ^ b));
     }
-
-    try {
-        auto graph = zsim::parse_hw_mlir(argv[1]);
-        zsim::Interpreter sim(std::move(graph));
-        sim.dump_graph(std::cout);
-
-        std::cout << "\nTruth table:\n";
-        for (uint64_t a = 0; a <= 1; ++a) {
-            for (uint64_t b = 0; b <= 1; ++b) {
-                sim.set_input("a", a);
-                sim.set_input("b", b);
-                sim.eval_comb();
-                uint64_t f = sim.get_output("f");
-                std::cout << "  a=" << a << ", b=" << b << " => f=" << f << "\n";
-                assert(f == (a ^ b));
-            }
-        }
-        std::cout << "PASS\n";
-    } catch (const std::exception& e) {
-        std::cerr << "[FAIL-FAST] " << e.what() << "\n";
-        return 1;
-    }
-    return 0;
+  }
+  llvm::outs() << "PASS\n";
+  return 0;
 }

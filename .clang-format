@@ -1,0 +1,11 @@
+# Aligned with llvm/circt (.clang-format) + LF line endings.
+BasedOnStyle: LLVM
+AlwaysBreakTemplateDeclarations: Yes
+LineEnding: LF
+
+---
+# Don't format .td files
+Language: TableGen
+DisableFormat: true
+SortIncludes: false
+---
